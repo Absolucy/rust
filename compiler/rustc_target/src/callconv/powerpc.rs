@@ -1,4 +1,4 @@
-use rustc_abi::{BackendRepr, CanonAbi, Float, Primitive, Reg, RegKind, TyAbiInterface};
+use rustc_abi::{Align, BackendRepr, CanonAbi, Float, Primitive, Reg, RegKind, TyAbiInterface};
 use rustc_span::bug;
 
 use crate::callconv::{ArgAbi, CastTarget, ComputeCallConv, Uniform};
@@ -83,9 +83,20 @@ where
 
         // A value that does not fit uses up the remaining GPRs.
         *gprs_in_use += registers_used;
-    } else if arg.layout.pass_indirectly_in_non_rustic_abis(cx) || arg.layout.is_aggregate() {
+    } else if arg.layout.pass_indirectly_in_non_rustic_abis(cx) {
         *gprs_in_use += 1;
         arg.make_indirect();
+    } else if arg.layout.is_aggregate() {
+        if cx.target_spec().is_like_windows {
+            // Windows NT PowerPC follows the PowerOpen/AIX rule of passing
+            // aggregates byval in the parameter save area, aligned to 8 bytes
+            // when the type alignment is >= 8 and 4 bytes otherwise.
+            let align_bytes = if arg.layout.align.bytes() >= 8 { 8 } else { 4 };
+            arg.pass_by_stack_offset(Some(Align::from_bytes(align_bytes).unwrap()));
+        } else {
+            *gprs_in_use += 1;
+            arg.make_indirect();
+        }
     } else {
         if backend_repr_uses_gprs(cx, arg) {
             // Other types (i64, i128, etc.) are register aligned when >= 8.

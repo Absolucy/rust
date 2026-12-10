@@ -1025,7 +1025,11 @@ impl<'ll, 'tcx> MiscCodegenMethods<'tcx> for CodegenCx<'ll, 'tcx> {
         }
 
         let name = if wants_msvc_seh(&self.sess().target) {
-            Some("__CxxFrameHandler3")
+            if self.sess().target.arch == Arch::PowerPC {
+                Some("__CxxFrameHandler")
+            } else {
+                Some("__CxxFrameHandler3")
+            }
         } else if wants_wasm_eh(&self.sess().target) {
             // LLVM specifically tests for the name of the personality function
             // There is no need for this function to exist anywhere, it will

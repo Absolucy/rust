@@ -1505,6 +1505,7 @@ supported_targets! {
     ("i686-win7-windows-msvc", i686_win7_windows_msvc),
     ("thumbv7a-pc-windows-msvc", thumbv7a_pc_windows_msvc),
     ("thumbv7a-uwp-windows-msvc", thumbv7a_uwp_windows_msvc),
+    ("powerpcle-pc-windows-msvc", powerpcle_pc_windows_msvc),
 
     ("wasm32-none-component", wasm32_none_component),
     ("wasm32-unknown-emscripten", wasm32_unknown_emscripten),
