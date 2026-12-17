@@ -197,3 +197,16 @@ intrinsics! {
         }
     }
 }
+
+#[cfg(all(target_arch = "powerpc", target_os = "windows", target_env = "msvc"))]
+intrinsics! {
+    /// Returns `n / d` (Windows NT PowerPC 64-bit unsigned division libcall)
+    pub extern "C" fn __u64div(n: u64, d: u64) -> u64 {
+        u64_div_rem(n, d).0
+    }
+
+    /// Returns `n % d` (Windows NT PowerPC 64-bit unsigned remainder libcall)
+    pub extern "C" fn __u64rem(n: u64, d: u64) -> u64 {
+        u64_div_rem(n, d).1
+    }
+}

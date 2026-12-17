@@ -203,3 +203,16 @@ sdivmod!(
 );
 sdiv!(__udivti3, __divti3, u128, i128,);
 smod!(__umodti3, __modti3, u128, i128,);
+
+#[cfg(all(target_arch = "powerpc", target_os = "windows", target_env = "msvc"))]
+intrinsics! {
+    /// Returns `a / b` (Windows NT PowerPC 64-bit signed division libcall)
+    pub extern "C" fn __i64div(a: i64, b: i64) -> i64 {
+        __divdi3(a, b)
+    }
+
+    /// Returns `a % b` (Windows NT PowerPC 64-bit signed remainder libcall)
+    pub extern "C" fn __i64rem(a: i64, b: i64) -> i64 {
+        __moddi3(a, b)
+    }
+}

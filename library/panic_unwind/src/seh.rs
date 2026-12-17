@@ -210,72 +210,135 @@ unsafe fn throw_exception(data: Option<Box<dyn Any + Send>>) -> ! {
         fn _CxxThrowException(pExceptionObject: *mut c_void, pThrowInfo: *const u8) -> !;
     }
 
-    #[cfg(target_arch = "x86")]
-    macro_rules! imgrel {
-        ($s:literal) => {
-            concat!(".long ", $s)
-        };
-    }
-    #[cfg(not(target_arch = "x86"))]
-    macro_rules! imgrel {
-        ($s:literal) => {
-            concat!(".long ", $s, "@IMGREL")
-        };
-    }
+    // 32-bit PowerPC Windows NT uses 32-bit absolute VAs in ThrowInfo and
+    // CatchableType (with 8-byte function descriptors for cleanup/copy), so
+    // plain statics work without @IMGREL inline assembly.
+    #[cfg(target_arch = "powerpc")]
+    let throw_info: *const u8 = {
+        #[repr(C)]
+        struct _PMD {
+            mdisp: i32,
+            pdisp: i32,
+            vdisp: i32,
+        }
+        #[repr(C)]
+        struct _CatchableType {
+            properties: u32,
+            pType: *const _TypeDescriptor,
+            thisDisplacement: _PMD,
+            sizeOrOffset: u32,
+            copyFunction:
+                unsafe extern "C-unwind" fn(*mut Exception, *mut Exception) -> *mut Exception,
+        }
+        #[repr(C)]
+        struct _CatchableTypeArray {
+            nCatchableTypes: u32,
+            arrayOfCatchableTypes: [*const _CatchableType; 1],
+        }
+        #[repr(C)]
+        struct _ThrowInfo {
+            attributes: u32,
+            pmfnUnwind: unsafe extern "C" fn(*mut Exception),
+            pForwardCompat: *const c_void,
+            pCatchableTypeArray: *const _CatchableTypeArray,
+        }
+        unsafe impl Sync for _CatchableType {}
+        unsafe impl Sync for _CatchableTypeArray {}
+        unsafe impl Sync for _ThrowInfo {}
 
-    let throw_info: *const u8;
+        static CATCHABLE_TYPE: _CatchableType = _CatchableType {
+            properties: 0,
+            pType: &raw const TYPE_DESCRIPTOR,
+            thisDisplacement: _PMD { mdisp: 0, pdisp: -1, vdisp: 0 },
+            sizeOrOffset: size_of::<Exception>() as u32,
+            copyFunction: exception_copy,
+        };
+        static CATCHABLE_TYPE_ARRAY: _CatchableTypeArray = _CatchableTypeArray {
+            nCatchableTypes: 1,
+            arrayOfCatchableTypes: [&raw const CATCHABLE_TYPE],
+        };
+        static THROW_INFO: _ThrowInfo = _ThrowInfo {
+            attributes: 0,
+            pmfnUnwind: exception_cleanup,
+            pForwardCompat: core::ptr::null(),
+            pCatchableTypeArray: &raw const CATCHABLE_TYPE_ARRAY,
+        };
+        (&raw const THROW_INFO).cast()
+    };
+
+    #[cfg(not(target_arch = "powerpc"))]
+    let throw_info: *const u8 = {
+        #[cfg(target_arch = "x86")]
+        macro_rules! imgrel {
+            ($s:literal) => {
+                concat!(".long ", $s)
+            };
+        }
+        #[cfg(not(target_arch = "x86"))]
+        macro_rules! imgrel {
+            ($s:literal) => {
+                concat!(".long ", $s, "@IMGREL")
+            };
+        }
+
+        let throw_info: *const u8;
+        unsafe {
+            core::arch::asm!(
+                cfg_select! { // let throw_info = &THROW_INFO;
+                    target_arch = "x86" => {
+                        "lea {}, [2f]"
+                    }
+                    target_arch = "x86_64" => {
+                        "lea {}, [rip + 2f]"
+                    }
+                    target_arch = "arm" => {
+                        concat!(
+                            "movw {0}, :lower16:2f\n",
+                            "movt {0}, :upper16:2f",
+                        )
+                    }
+                    any(target_arch = "aarch64", target_arch = "arm64ec") => {
+                        concat!(
+                            "adrp {0}, 2f\n",
+                            "add {0}, {0}, :lo12:2f",
+                        )
+                    }
+                },
+                ".pushsection .rdata,\"dr\"",
+                ".p2align 2",
+                "2:",                     // static THROW_INFO = _ThrowInfo {
+                ".long 0",                //     attributes: 0,
+                imgrel!("{cleanup}"),     //     pmfnUnwind: exception_cleanup,
+                ".long 0",                //     pForwardCompat: ptr::null_mut(),
+                imgrel!("3f"),            //     pCatchableTypeArray: &CATCHABLE_TYPE_ARRAY,
+                                          // }
+                "3:",                     // static CATCHABLE_TYPE_ARRAY = _CatchableTypeArray {
+                ".long 1",                //     nCatchableTypes: 1,
+                imgrel!("4f"),            //     arrayOfCatchableTypes: [&CATCHABLE_TYPE],
+                                          // }
+                "4:",                     // static CATCHABLE_TYPE = _CatchableType {
+                ".long 0",                //     properties: 0,
+                imgrel!("{type_desc}"),   //     pType: &TYPE_DESCRIPTOR,
+                                          //     thisDisplacement: _PMD {
+                ".long 0",                //         mdisp: 0,
+                ".long -1",               //         pdisp: -1,
+                ".long 0",                //         vdisp: 0,
+                                          //     }
+                ".long {exception_size}", //     sizeOrOffset: size_of::<Exception>(),
+                imgrel!("{copy}"),        //     copyFunction: exception_copy,
+                ".popsection",            // }
+                out(reg) throw_info,
+                cleanup = sym exception_cleanup,
+                type_desc = sym TYPE_DESCRIPTOR,
+                exception_size = const size_of::<Exception>(),
+                copy = sym exception_copy,
+                options(readonly, nostack),
+            );
+        }
+        throw_info
+    };
+
     unsafe {
-        core::arch::asm!(
-            cfg_select! { // let throw_info = &THROW_INFO;
-                target_arch = "x86" => {
-                    "lea {}, [2f]"
-                }
-                target_arch = "x86_64" => {
-                    "lea {}, [rip + 2f]"
-                }
-                target_arch = "arm" => {
-                    concat!(
-                        "movw {0}, :lower16:2f\n",
-                        "movt {0}, :upper16:2f",
-                    )
-                }
-                any(target_arch = "aarch64", target_arch = "arm64ec") => {
-                    concat!(
-                        "adrp {0}, 2f\n",
-                        "add {0}, {0}, :lo12:2f",
-                    )
-                }
-            },
-            ".pushsection .rdata,\"dr\"",
-            ".p2align 2",
-            "2:",                     // static THROW_INFO = _ThrowInfo {
-            ".long 0",                //     attributes: 0,
-            imgrel!("{cleanup}"),     //     pmfnUnwind: exception_cleanup,
-            ".long 0",                //     pForwardCompat: ptr::null_mut(),
-            imgrel!("3f"),            //     pCatchableTypeArray: &CATCHABLE_TYPE_ARRAY,
-                                      // }
-            "3:",                     // static CATCHABLE_TYPE_ARRAY = _CatchableTypeArray {
-            ".long 1",                //     nCatchableTypes: 1,
-            imgrel!("4f"),            //     arrayOfCatchableTypes: [&CATCHABLE_TYPE],
-                                      // }
-            "4:",                     // static CATCHABLE_TYPE = _CatchableType {
-            ".long 0",                //     properties: 0,
-            imgrel!("{type_desc}"),   //     pType: &TYPE_DESCRIPTOR,
-                                      //     thisDisplacement: _PMD {
-            ".long 0",                //         mdisp: 0,
-            ".long -1",               //         pdisp: -1,
-            ".long 0",                //         vdisp: 0,
-                                      //     }
-            ".long {exception_size}", //     sizeOrOffset: size_of::<Exception>(),
-            imgrel!("{copy}"),        //     copyFunction: exception_copy,
-            ".popsection",            // }
-            out(reg) throw_info,
-            cleanup = sym exception_cleanup,
-            type_desc = sym TYPE_DESCRIPTOR,
-            exception_size = const size_of::<Exception>(),
-            copy = sym exception_copy,
-            options(readonly, nostack),
-        );
         _CxxThrowException((&raw mut exception).cast(), throw_info);
     }
 }

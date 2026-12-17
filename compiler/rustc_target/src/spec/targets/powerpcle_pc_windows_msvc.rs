@@ -1,8 +1,7 @@
 use rustc_abi::Endian;
 
 use crate::spec::{
-    Arch, LinkerFlavor, Lld, PanicStrategy, StdCrate, StdSupport, Target, TargetMetadata,
-    TargetOptions, base,
+    Arch, LinkerFlavor, Lld, StdCrate, StdSupport, Target, TargetMetadata, TargetOptions, base,
 };
 
 pub(crate) fn target() -> Target {
@@ -12,7 +11,6 @@ pub(crate) fn target() -> Target {
     base.max_atomic_width = Some(32);
     base.linker_flavor = LinkerFlavor::Msvc(Lld::Yes);
     base.linker = Some("rust-lld".into());
-    base.panic_strategy = PanicStrategy::Abort;
     base.add_pre_link_args(LinkerFlavor::Msvc(Lld::No), &["/MACHINE:PPC"]);
 
     Target {
