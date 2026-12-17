@@ -9,6 +9,8 @@ pub(crate) fn target() -> Target {
     base.endian = Endian::Little;
     base.cpu = "603".into();
     base.max_atomic_width = Some(32);
+    // use TlsAlloc instead of LLVM's native Windows TLS lowering
+    base.has_thread_local = false;
     base.linker_flavor = LinkerFlavor::Msvc(Lld::Yes);
     base.linker = Some("rust-lld".into());
     base.add_pre_link_args(LinkerFlavor::Msvc(Lld::No), &["/MACHINE:PPC"]);
@@ -19,8 +21,8 @@ pub(crate) fn target() -> Target {
             description: Some("32-bit Little-Endian PowerPC Windows NT MSVC".into()),
             tier: Some(3),
             host_tools: Some(false),
-            std: Some(false),
-            standard_library_support: StdSupport::from_crate(StdCrate::Alloc),
+            std: Some(true),
+            standard_library_support: StdSupport::from_crate(StdCrate::Std),
         },
         pointer_width: 32,
         data_layout: "e-m:w-p:32:32-Fi32-i64:64-n32-S128".into(),

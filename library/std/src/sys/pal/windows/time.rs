@@ -20,6 +20,7 @@ pub fn intervals2dur(intervals: u64) -> Duration {
 
 pub mod perf_counter {
     use super::NANOS_PER_SEC;
+    #[cfg(not(target_arch = "powerpc"))]
     use crate::sync::atomic::{AtomicI64, Ordering};
     use crate::sys::{c, cvt};
     use crate::time::Duration;
@@ -30,6 +31,17 @@ pub mod perf_counter {
         qpc_value
     }
 
+    // 32-bit PowerPC has no 64-bit atomics to cache this in, and NT4 is
+    // older than the XP promise that it is never 0.
+    #[cfg(target_arch = "powerpc")]
+    pub fn frequency() -> i64 {
+        let mut frequency = 0;
+        cvt(unsafe { c::QueryPerformanceFrequency(&mut frequency) }).unwrap();
+        assert!(frequency > 0);
+        frequency
+    }
+
+    #[cfg(not(target_arch = "powerpc"))]
     pub fn frequency() -> i64 {
         // Either the cached result of `QueryPerformanceFrequency` or `0` for
         // uninitialized. Storing this as a single `AtomicI64` allows us to use
@@ -46,6 +58,7 @@ pub mod perf_counter {
         frequency_init(&FREQUENCY)
     }
 
+    #[cfg(not(target_arch = "powerpc"))]
     #[cold]
     fn frequency_init(cache: &AtomicI64) -> i64 {
         let mut frequency = 0;

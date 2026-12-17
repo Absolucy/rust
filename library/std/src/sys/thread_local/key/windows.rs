@@ -24,6 +24,7 @@
 // FIXME: investigate using a fixed-size array instead, as the maximum number
 //        of keys is [limited to 1088](https://learn.microsoft.com/en-us/windows/win32/ProcThread/thread-local-storage).
 
+#[cfg(not(target_arch = "powerpc"))]
 use crate::cell::UnsafeCell;
 use crate::ptr;
 use crate::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
@@ -44,7 +45,12 @@ pub struct LazyKey {
     /// Currently, destructors cannot be unregistered, so we cannot use racy
     /// initialization for keys. Instead, we need synchronize initialization.
     /// Use the Windows-provided `Once` since it does not require TLS.
+    #[cfg(not(target_arch = "powerpc"))]
     once: UnsafeCell<c::INIT_ONCE>,
+    /// NT4 predates `INIT_ONCE`, so spin on a state word instead:
+    /// 0 = fresh, 1 = registering the destructor, 2 = published.
+    #[cfg(target_arch = "powerpc")]
+    once: AtomicU32,
 }
 
 #[cold]
@@ -59,8 +65,48 @@ impl LazyKey {
             key: AtomicU32::new(0),
             dtor,
             next: AtomicPtr::new(ptr::null_mut()),
+            #[cfg(not(target_arch = "powerpc"))]
             once: UnsafeCell::new(c::INIT_ONCE_STATIC_INIT),
+            #[cfg(target_arch = "powerpc")]
+            once: AtomicU32::new(0),
         }
+    }
+
+    /// Returns whether this thread won the race and has to initialize the key.
+    #[cfg(not(target_arch = "powerpc"))]
+    fn begin_init(&self) -> bool {
+        let mut pending = c::FALSE;
+        let r = unsafe {
+            c::InitOnceBeginInitialize(self.once.get(), 0, &mut pending, ptr::null_mut())
+        };
+        if r != c::TRUE {
+            fail()
+        }
+        pending != c::FALSE
+    }
+
+    #[cfg(not(target_arch = "powerpc"))]
+    fn complete_init(&self) {
+        let r = unsafe { c::InitOnceComplete(self.once.get(), 0, ptr::null_mut()) };
+        if r != c::TRUE {
+            fail()
+        }
+    }
+
+    #[cfg(target_arch = "powerpc")]
+    fn begin_init(&self) -> bool {
+        if self.once.compare_exchange(0, 1, Acquire, Acquire).is_ok() {
+            return true;
+        }
+        while self.once.load(Acquire) != 2 {
+            unsafe { c::Sleep(1) };
+        }
+        false
+    }
+
+    #[cfg(target_arch = "powerpc")]
+    fn complete_init(&self) {
+        self.once.store(2, Release);
     }
 
     #[inline]
@@ -80,15 +126,7 @@ impl LazyKey {
     #[cold]
     unsafe fn init(&'static self) -> Key {
         if self.dtor.is_some() {
-            let mut pending = c::FALSE;
-            let r = unsafe {
-                c::InitOnceBeginInitialize(self.once.get(), 0, &mut pending, ptr::null_mut())
-            };
-            if r != c::TRUE {
-                fail()
-            }
-
-            if pending == c::FALSE {
+            if !self.begin_init() {
                 // Some other thread initialized the key, load it.
                 self.key.load(Relaxed).wrapping_sub(1)
             } else {
@@ -113,10 +151,7 @@ impl LazyKey {
                 // must happen-after the register_dtor above, to ensure the dtor actually runs!
                 self.key.store(key.wrapping_add(1), Release);
 
-                let r = unsafe { c::InitOnceComplete(self.once.get(), 0, ptr::null_mut()) };
-                if r != c::TRUE {
-                    fail()
-                }
+                self.complete_init();
 
                 key
             }

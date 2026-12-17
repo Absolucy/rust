@@ -18,8 +18,9 @@ pub mod c;
 pub mod handle;
 pub mod time;
 cfg_select! {
-    // We don't care about printing nice error messages for panic=immediate-abort
-    all(not(target_vendor = "uwp"), not(panic = "immediate-abort")) => {
+    // We don't care about printing nice error messages for panic=immediate-abort.
+    // NT4 lacks AddVectoredExceptionHandler and SetThreadStackGuarantee.
+    all(not(target_vendor = "uwp"), not(target_arch = "powerpc"), not(panic = "immediate-abort")) => {
         pub mod stack_overflow;
     }
     _ => {

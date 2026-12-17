@@ -362,12 +362,17 @@ pub struct MOUNT_POINT_REPARSE_BUFFER {
 pub const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 
 // Use raw-dylib to import ProcessPrng as we can't rely on there being an import library.
+// rustc can't make PowerPC raw-dylib imports, and NT4 has no ProcessPrng anyway: it
+// links only if something seeds a RandomState.
 #[cfg(not(target_vendor = "win7"))]
 #[cfg_attr(
     target_arch = "x86",
     link(name = "bcryptprimitives", kind = "raw-dylib", import_name_type = "undecorated")
 )]
-#[cfg_attr(not(target_arch = "x86"), link(name = "bcryptprimitives", kind = "raw-dylib"))]
+#[cfg_attr(
+    not(any(target_arch = "x86", target_arch = "powerpc")),
+    link(name = "bcryptprimitives", kind = "raw-dylib")
+)]
 unsafe extern "system" {
     pub fn ProcessPrng(pbdata: *mut u8, cbdata: usize) -> BOOL;
 }

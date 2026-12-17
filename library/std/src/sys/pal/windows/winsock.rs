@@ -19,7 +19,8 @@ fn wsa_startup() {
     unsafe {
         let mut data: c::WSADATA = mem::zeroed();
         let ret = c::WSAStartup(
-            0x202, // version 2.2
+            // version 2.2, or 2.0 on NT4 since that's what it ships
+            if cfg!(target_arch = "powerpc") { 0x002 } else { 0x202 },
             &mut data,
         );
         assert_eq!(ret, 0);

@@ -8,11 +8,14 @@ use crate::mem::MaybeUninit;
 use crate::net::{
     Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, SocketAddrV6, ToSocketAddrs,
 };
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 use crate::sys::helpers::run_with_cstr;
 use crate::sys::net::connection::each_addr;
 use crate::sys::{AsInner, FromInner};
 use crate::time::Duration;
-use crate::{cmp, fmt, mem, ptr};
+#[cfg(not(all(windows, target_arch = "powerpc")))]
+use crate::ptr;
+use crate::{cmp, fmt, mem};
 
 cfg_select! {
     target_os = "hermit" => {
@@ -351,12 +354,19 @@ fn to_ipv6mr_interface(value: u32) -> crate::ffi::c_uint {
 // lookup_host
 ////////////////////////////////////////////////////////////////////////////////
 
+#[cfg(all(windows, target_arch = "powerpc"))]
+mod nt4_lookup;
+#[cfg(all(windows, target_arch = "powerpc"))]
+pub use nt4_lookup::lookup_host;
+
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 pub struct LookupHost {
     original: *mut c::addrinfo,
     cur: *mut c::addrinfo,
     port: u16,
 }
 
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 impl Iterator for LookupHost {
     type Item = SocketAddr;
     fn next(&mut self) -> Option<SocketAddr> {
@@ -376,15 +386,19 @@ impl Iterator for LookupHost {
     }
 }
 
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 unsafe impl Sync for LookupHost {}
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 unsafe impl Send for LookupHost {}
 
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 impl Drop for LookupHost {
     fn drop(&mut self) {
         unsafe { c::freeaddrinfo(self.original) }
     }
 }
 
+#[cfg(not(all(windows, target_arch = "powerpc")))]
 pub fn lookup_host(host: &str, port: u16) -> io::Result<LookupHost> {
     init();
     run_with_cstr(host.as_bytes(), &|c_host| {

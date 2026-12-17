@@ -1,6 +1,9 @@
+#[cfg(not(target_arch = "powerpc"))]
 use crate::ffi::c_void;
+#[cfg(not(target_arch = "powerpc"))]
 use crate::mem::MaybeUninit;
 use crate::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle};
+#[cfg(not(target_arch = "powerpc"))]
 use crate::sys::api::utf16;
 use crate::sys::c;
 
@@ -8,6 +11,14 @@ pub fn is_terminal(h: &impl AsHandle) -> bool {
     handle_is_console(h.as_handle())
 }
 
+// NT4 has no msys and no GetFileInformationByHandleEx, so only the console counts
+#[cfg(target_arch = "powerpc")]
+fn handle_is_console(handle: BorrowedHandle<'_>) -> bool {
+    let mut mode = 0;
+    unsafe { c::GetConsoleMode(handle.as_raw_handle(), &mut mode) != 0 }
+}
+
+#[cfg(not(target_arch = "powerpc"))]
 fn handle_is_console(handle: BorrowedHandle<'_>) -> bool {
     // A null handle means the process has no console.
     if handle.as_raw_handle().is_null() {
@@ -59,6 +70,7 @@ fn handle_is_console(handle: BorrowedHandle<'_>) -> bool {
     msys_tty_on(handle)
 }
 
+#[cfg(not(target_arch = "powerpc"))]
 fn msys_tty_on(handle: BorrowedHandle<'_>) -> bool {
     /// Mirrors [`FILE_NAME_INFO`], giving it a fixed length that we can stack
     /// allocate

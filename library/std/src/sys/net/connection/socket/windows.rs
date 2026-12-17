@@ -26,6 +26,8 @@ pub(super) mod netc {
 
     use crate::sys::c::{self, ADDRESS_FAMILY, ADDRINFOA, SOCKADDR, SOCKET};
     // re-exports from Windows API bindings.
+    // NT4 resolves names with gethostbyname, so the addrinfo bits go unused there
+    #[cfg_attr(target_arch = "powerpc", allow(unused_imports))]
     pub use crate::sys::c::{
         ADDRESS_FAMILY as sa_family_t, ADDRINFOA as addrinfo, IP_ADD_MEMBERSHIP,
         IP_DROP_MEMBERSHIP, IP_MULTICAST_LOOP, IP_MULTICAST_TTL, IP_TTL, IPPROTO_IP, IPPROTO_IPV6,
@@ -111,6 +113,7 @@ pub(super) mod netc {
     }
 }
 
+#[cfg_attr(target_arch = "powerpc", allow(unused_imports))]
 pub use crate::sys::pal::winsock::{cvt, cvt_gai, cvt_r, startup as init};
 
 #[expect(missing_debug_implementations)]

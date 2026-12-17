@@ -11,6 +11,11 @@ cfg_select! {
         mod unix;
         pub use unix::*;
     }
+    // NT4 has no WaitOnAddress, so this one is built on events
+    all(target_os = "windows", target_arch = "powerpc") => {
+        mod nt4;
+        pub use nt4::*;
+    }
     all(target_os = "windows", not(target_vendor = "win7")) => {
         mod windows;
         pub use windows::*;

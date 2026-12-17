@@ -4,6 +4,7 @@ use crate::ffi::CStr;
 use crate::num::NonZero;
 use crate::os::windows::io::{AsRawHandle, HandleOrNull};
 use crate::sys::handle::Handle;
+#[cfg(not(target_arch = "powerpc"))]
 use crate::sys::pal::time::WaitableTimer;
 use crate::sys::pal::{dur2timeout, to_u16s};
 use crate::sys::{FromInner, c, stack_overflow};
@@ -33,7 +34,8 @@ impl Thread {
                 stack,
                 Some(thread_start),
                 data as *mut _,
-                c::STACK_SIZE_PARAM_IS_A_RESERVATION,
+                // NT4 doesn't know the reservation flag, so it commits the whole stack
+                if cfg!(target_arch = "powerpc") { 0 } else { c::STACK_SIZE_PARAM_IS_A_RESERVATION },
                 ptr::null_mut(),
             );
             HandleOrNull::from_raw_handle(ret)
@@ -56,6 +58,14 @@ impl Thread {
             stack_overflow::reserve_stack();
 
             rust_start();
+
+            // NT4 has no FLS callback to do this for us, so Rust-created threads
+            // clean up on the way out. Foreign threads and the main thread leak.
+            #[cfg(target_arch = "powerpc")]
+            unsafe {
+                crate::sys::thread_local::key::run_dtors();
+                crate::rt::thread_cleanup();
+            }
             0
         }
     }
@@ -115,10 +125,16 @@ pub unsafe fn set_name_wide(name: &[u16]) {
 }
 
 pub fn sleep(dur: Duration) {
+    #[cfg(not(target_arch = "powerpc"))]
     fn high_precision_sleep(dur: Duration) -> Result<(), ()> {
         let timer = WaitableTimer::high_resolution()?;
         timer.set(dur)?;
         timer.wait()
+    }
+    // NT4 has no waitable timers with high resolution
+    #[cfg(target_arch = "powerpc")]
+    fn high_precision_sleep(_dur: Duration) -> Result<(), ()> {
+        Err(())
     }
     // Directly forward to `Sleep` for its zero duration behavior when indeed
     // zero in order to skip the `Instant::now` calls, useless in this case.
@@ -149,6 +165,12 @@ pub fn yield_now() {
     // This function will return 0 if there are no other threads to execute,
     // but this also means that the yield was useless so this isn't really a
     // case that needs to be worried about.
+    // NT4 predates SwitchToThread
+    #[cfg(target_arch = "powerpc")]
+    unsafe {
+        c::Sleep(0);
+    }
+    #[cfg(not(target_arch = "powerpc"))]
     unsafe {
         c::SwitchToThread();
     }

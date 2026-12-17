@@ -2,7 +2,7 @@
 
 use core::str::utf8_char_width;
 
-#[cfg(not(target_vendor = "win7"))]
+#[cfg(not(any(target_vendor = "win7", target_arch = "powerpc")))]
 use crate::alloc::System;
 use crate::mem::MaybeUninit;
 use crate::os::windows::io::{FromRawHandle, IntoRawHandle};
@@ -67,7 +67,7 @@ const MAX_BUFFER_SIZE: usize = 8192;
 // UTF-16 to UTF-8.
 pub const STDIN_BUF_SIZE: usize = MAX_BUFFER_SIZE / 2 * 3;
 
-#[cfg(not(target_vendor = "win7"))]
+#[cfg(not(any(target_vendor = "win7", target_arch = "powerpc")))]
 const MAX_WRITE_HEAP_LEN: usize = 64 * 1024; // In u16 -> 128KiB
 
 pub fn get_handle(handle_id: u32) -> Option<c::HANDLE> {
@@ -78,7 +78,7 @@ pub fn get_handle(handle_id: u32) -> Option<c::HANDLE> {
 /// Returns true if `handle` refers to a proper console (aka conhost).
 fn is_console(handle: c::HANDLE) -> bool {
     cfg_select! {
-        target_vendor = "win7" => {
+        any(target_vendor = "win7", target_arch = "powerpc") => {
             // `GetConsoleMode` will return false (0) if this is a pipe (we don't care about the reported
             // mode). This will only detect Windows Console, not other terminals connected to a pipe like
             // MSYS. Which is exactly what we need, as only Windows Console needs a conversion to UTF-16.
@@ -135,7 +135,7 @@ fn write_console_utf16(
 ) -> io::Result<usize> {
     // As stated for `MAX_BUFFER_SIZE`, Windows 7 does not support large writes at all.
     // --> Fall back to the small-writes stack-alloc path.
-    #[cfg(not(target_vendor = "win7"))]
+    #[cfg(not(any(target_vendor = "win7", target_arch = "powerpc")))]
     if data.len() > MAX_BUFFER_SIZE
         && let capacity = data.len().min(MAX_WRITE_HEAP_LEN)
         && let Ok(mut utf16) = Box::<[u16], _>::try_new_uninit_slice_in(capacity, System)
@@ -146,7 +146,7 @@ fn write_console_utf16(
     write_console_stack(data, incomplete_utf8, handle)
 }
 
-#[cfg_attr(not(target_vendor = "win7"), inline(never))] // Avoid stack allocations unless called
+#[cfg_attr(not(any(target_vendor = "win7", target_arch = "powerpc")), inline(never))] // Avoid stack allocations unless called
 fn write_console_stack(
     data: &[u8],
     incomplete_utf8: &mut IncompleteUtf8,
@@ -422,6 +422,22 @@ fn utf16_to_utf8(utf16: &[u16], utf8: &mut [u8]) -> io::Result<usize> {
     }
 }
 
+// NT4 PowerPC converts in Rust instead of trusting its MultiByteToWideChar
+// with CP_UTF8. Each invalid byte still turns into at most one U+FFFD, so the
+// output never needs more units than `data` has bytes.
+#[cfg(target_arch = "powerpc")]
+fn utf8_to_utf16(data: &[u8], utf16: &mut [MaybeUninit<u16>]) -> io::Result<usize> {
+    debug_assert!(!data.is_empty());
+
+    let mut len = 0;
+    for (slot, unit) in utf16.iter_mut().zip(String::from_utf8_lossy(data).encode_utf16()) {
+        slot.write(unit);
+        len += 1;
+    }
+    Ok(len)
+}
+
+#[cfg(not(target_arch = "powerpc"))]
 fn utf8_to_utf16(data: &[u8], utf16: &mut [MaybeUninit<u16>]) -> io::Result<usize> {
     debug_assert!(!data.is_empty());
 

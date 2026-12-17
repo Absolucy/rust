@@ -13,7 +13,9 @@ use crate::path::{Path, PathBuf};
 use crate::sync::Arc;
 pub use crate::sys::fs::common::{ExtraHomeDirs, ExtraMediaDirs};
 use crate::sys::handle::Handle;
-use crate::sys::pal::api::{self, WinError, set_file_information_by_handle};
+#[cfg(not(target_arch = "powerpc"))]
+use crate::sys::pal::api::set_file_information_by_handle;
+use crate::sys::pal::api::{self, WinError};
 use crate::sys::pal::{IoResult, fill_utf16_buf, to_u16s, truncate_utf16_at_nul};
 use crate::sys::path::{WCStr, maybe_verbatim};
 use crate::sys::time::SystemTime;
@@ -381,17 +383,27 @@ impl File {
             && creation == c::OPEN_ALWAYS
             && api::get_last_error() == WinError::ALREADY_EXISTS
         {
+            // NT4 has no SetFileInformationByHandle. The new handle sits at
+            // offset 0, so marking the end of file there truncates.
+            #[cfg(target_arch = "powerpc")]
+            {
+                windows_link::link!("kernel32.dll" "system" fn SetEndOfFile(handle: c::HANDLE) -> c::BOOL);
+                cvt(unsafe { SetEndOfFile(handle.as_raw_handle()) })?;
+            }
             // This first tries `FileAllocationInfo` but falls back to
             // `FileEndOfFileInfo` in order to support WINE.
             // If WINE gains support for FileAllocationInfo, we should
             // remove the fallback.
-            let alloc = c::FILE_ALLOCATION_INFO { AllocationSize: 0 };
-            set_file_information_by_handle(handle.as_raw_handle(), &alloc)
-                .or_else(|_| {
-                    let eof = c::FILE_END_OF_FILE_INFO { EndOfFile: 0 };
-                    set_file_information_by_handle(handle.as_raw_handle(), &eof)
-                })
-                .io_result()?;
+            #[cfg(not(target_arch = "powerpc"))]
+            {
+                let alloc = c::FILE_ALLOCATION_INFO { AllocationSize: 0 };
+                set_file_information_by_handle(handle.as_raw_handle(), &alloc)
+                    .or_else(|_| {
+                        let eof = c::FILE_END_OF_FILE_INFO { EndOfFile: 0 };
+                        set_file_information_by_handle(handle.as_raw_handle(), &eof)
+                    })
+                    .io_result()?;
+            }
         }
         let file = File { handle: Handle::from_inner(handle) };
         if opts.nofollow {
@@ -534,7 +546,12 @@ impl File {
         unsafe {
             let mut info: c::BY_HANDLE_FILE_INFORMATION = mem::zeroed();
             cvt(c::GetFileInformationByHandle(self.handle.as_raw_handle(), &mut info))?;
+            // NT4 has neither reparse points nor GetFileInformationByHandleEx
+            #[cfg(target_arch = "powerpc")]
+            let reparse_tag = 0;
+            #[cfg(not(target_arch = "powerpc"))]
             let mut reparse_tag = 0;
+            #[cfg(not(target_arch = "powerpc"))]
             if info.dwFileAttributes & c::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 let mut attr_tag: c::FILE_ATTRIBUTE_TAG_INFO = mem::zeroed();
                 cvt(c::GetFileInformationByHandleEx(
@@ -685,6 +702,13 @@ impl File {
         Ok(newpos as u64)
     }
 
+    // NT4 predates GetFileSizeEx
+    #[cfg(target_arch = "powerpc")]
+    pub fn size(&self) -> Option<io::Result<u64>> {
+        Some(self.file_attr().map(|attr| attr.size()))
+    }
+
+    #[cfg(not(target_arch = "powerpc"))]
     pub fn size(&self) -> Option<io::Result<u64>> {
         let mut result = 0;
         Some(

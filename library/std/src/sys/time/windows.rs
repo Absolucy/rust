@@ -57,6 +57,10 @@ impl SystemTime {
     pub fn now() -> SystemTime {
         unsafe {
             let mut t: SystemTime = mem::zeroed();
+            // NT4 only has the coarse one
+            #[cfg(target_arch = "powerpc")]
+            c::GetSystemTimeAsFileTime(&mut t.t);
+            #[cfg(not(target_arch = "powerpc"))]
             c::GetSystemTimePreciseAsFileTime(&mut t.t);
             t
         }

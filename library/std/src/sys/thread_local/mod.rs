@@ -106,8 +106,14 @@ pub(crate) mod guard {
             pub(crate) use aix::enable;
         }
         target_os = "windows" => {
+            #[cfg(not(target_arch = "powerpc"))]
             mod windows;
+            #[cfg(not(target_arch = "powerpc"))]
             pub(crate) use windows::enable;
+            // NT4 predates FLS, so Rust-created threads run their destructors
+            // explicitly on exit instead (see `sys::thread::windows`).
+            #[cfg(target_arch = "powerpc")]
+            pub(crate) fn enable() {}
             #[cfg(not(target_thread_local))]
             mod retained;
             #[cfg(not(target_thread_local))]
@@ -184,7 +190,7 @@ pub(crate) mod key {
             #[cfg(test)]
             mod tests;
             mod windows;
-            pub(super) use windows::{Key, LazyKey, get, run_dtors, set};
+            pub(crate) use windows::{Key, LazyKey, get, run_dtors, set};
         }
         all(target_vendor = "fortanix", target_env = "sgx") => {
             mod racy;

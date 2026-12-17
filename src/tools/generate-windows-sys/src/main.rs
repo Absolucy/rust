@@ -3,10 +3,11 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::{env, fs};
 
-/// 32-bit ARM is not supported by Microsoft so ARM types are not generated.
-/// Therefore we need to inject a few types to make the bindings work.
+/// 32-bit ARM and NT4 PowerPC are not supported by Microsoft's metadata so their
+/// types are not generated. Therefore we need to inject a few types to make the
+/// bindings work.
 const ARM32_SHIM: &str = r#"
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 #[repr(C)]
 pub struct WSADATA {
     pub wVersion: u16,
@@ -17,9 +18,9 @@ pub struct WSADATA {
     pub iMaxUdpDg: u16,
     pub lpVendorInfo: PSTR,
 }
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 pub enum CONTEXT {}
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 pub type PCONTEXT = *mut CONTEXT;
 "#;
 

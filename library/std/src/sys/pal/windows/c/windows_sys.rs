@@ -3644,7 +3644,7 @@ pub type u_long = u32;
 pub type u_short = u16;
 pub type va_list = *mut i8;
 
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 #[repr(C)]
 pub struct WSADATA {
     pub wVersion: u16,
@@ -3655,8 +3655,8 @@ pub struct WSADATA {
     pub iMaxUdpDg: u16,
     pub lpVendorInfo: PSTR,
 }
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 pub enum CONTEXT {}
-#[cfg(target_arch = "arm")]
+#[cfg(any(target_arch = "arm", target_arch = "powerpc"))]
 pub type PCONTEXT = *mut CONTEXT;
 // ignore-tidy-file-filelength
