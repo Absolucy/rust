@@ -11,6 +11,9 @@ pub(crate) fn target() -> Target {
     base.max_atomic_width = Some(32);
     // use TlsAlloc instead of LLVM's native Windows TLS lowering
     base.has_thread_local = false;
+    // Allow cdylib (.dll/.sys/.cpl) while keeping libstd rlib-only so stage1
+    // library builds do not try to link std.dll without Windows import libs.
+    base.only_cdylib = true;
     base.linker_flavor = LinkerFlavor::Msvc(Lld::Yes);
     base.linker = Some("rust-lld".into());
     base.add_pre_link_args(LinkerFlavor::Msvc(Lld::No), &["/MACHINE:PPC"]);
